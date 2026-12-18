@@ -1,0 +1,9 @@
+{
+  "extraKnownMarketplaces": {
+    "startcat": {
+      "source": { "source": "github", "repo": "startcat/claude-plugins" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": { "agentic-pipelines@startcat": true }
+}

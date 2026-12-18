@@ -118,7 +118,7 @@ They ask before installing, uninstalling or running anything, and never read or 
 Open the repo in Claude Code and accept the folder trust prompt: the `startcat` marketplace and the `agentic-pipelines` plugin are set up from [`.claude/settings.json`](.claude/settings.json), with nothing else to install. Without folder trust, or in a cloud session, they are not loaded; install them by hand instead:
 
 ```
-/plugin marketplace add startcat/agentic-pipelines
+/plugin marketplace add startcat/claude-plugins
 /plugin install agentic-pipelines@startcat
 ```
 
