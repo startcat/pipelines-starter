@@ -55,7 +55,7 @@ When a check fails or needs a person, the run ends as `failed` on purpose and yo
 - **Say what you expect, not just where to look.** "The days left match the date" finds a wrong number. "The screen looks fine" doesn't.
 - **Five or ten short checks work better than one long one.** Each gets its own verdict and its own screenshot.
 
-For reference, five checks in a real Android app took about a minute and a quarter and cost $0.25.
+For reference, five checks in a real Android app took about a minute and a quarter and cost $0.25. So far it has been tried on an Android emulator, not on iOS.
 
 ## Safety
 
