@@ -11,12 +11,13 @@ import { fileURLToPath } from 'node:url';
 // A stand-in for agent-device that answers every call with the arguments it received.
 const FAKE = `#!/usr/bin/env node
 const field = { type: 'string' };
+console.log('a warning that is not JSON');
 const tool = (name, keys) => ({ name, description: name, inputSchema: { type: 'object', required: [], properties: Object.fromEntries(keys.map((k) => [k, field])) } });
 const tools = [tool('open', ['app', 'url', 'relaunch', 'serial']), tool('press', ['target', 'settle', 'serial']), tool('screenshot', ['path', 'serial']), tool('settings', ['name']), tool('install', ['path'])];
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.id === undefined) return;
-  const result = m.method === 'tools/list' ? { tools } : { content: [{ type: 'text', text: JSON.stringify(m.params) }] };
+  const result = m.method === 'tools/list' ? { tools } : { content: [{ type: 'text', text: JSON.stringify({ ...m.params, cwd: process.cwd() }) }] };
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');
 });`;
 
@@ -65,6 +66,16 @@ test('screenshots stay in the folder', async () => {
   const { arguments: args } = await call('screenshot', { name: '1-home', path: '/etc/passwd' });
   assert.equal(args.path, join(folder, 'screenshots', '1-home.png'));
   for (const name of ['../../x', '/tmp/x', 'a/b', '', undefined]) assert.match((await call('screenshot', { name })).refused, /letters, digits/);
+});
+
+// agent-device reads agent-device.json from the folder it starts in, and the agent can write in its own.
+test("agent-device doesn't start in the agent's folder", async () => {
+  assert.notEqual((await call('open', {})).cwd, folder);
+});
+
+test('a message that makes no sense is ignored', async () => {
+  for (const line of ['null', '7', '{"id":1,"method":5}', 'not json']) proxy.stdin.write(`${line}\n`);
+  assert.equal((await call('open', {})).name, 'open');
 });
 
 test('anything else is refused', async () => {

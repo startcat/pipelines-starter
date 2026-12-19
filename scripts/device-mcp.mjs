@@ -4,15 +4,19 @@
 // The engine can't look inside the calls to a server it doesn't know, and agent-device lets
 // the caller pick the device, the app and the file a screenshot is saved to. This proxy fixes
 // all three, so the agent can only:
-//   - use the device and the app given here
+//   - use the device given here, and open the app given here
 //   - call the tools in TOOLS, with the fields listed there
 //   - save screenshots in ./screenshots, inside the folder it works in
+//
+// What it can't fix is where a tap leads: a link in the app, or going back past its first
+// screen, can still leave it.
 //
 // Usage: device-mcp.mjs --platform android|ios --device <serial or udid> --app <id> --session <name>
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const { values: fixed } = parseArgs({
@@ -77,18 +81,27 @@ function guard(name, args) {
   };
 }
 
-const server = spawn('agent-device', ['mcp'], { stdio: ['pipe', 'pipe', 'inherit'] });
+const parse = (line) => {
+  try {
+    const message = JSON.parse(line);
+    return message && typeof message === 'object' ? message : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+// Not in the agent's folder: agent-device reads agent-device.json from the folder it starts in,
+// and whoever writes that file can add fields to every call.
+const server = spawn('agent-device', ['mcp'], {
+  cwd: dirname(fileURLToPath(import.meta.url)),
+  stdio: ['pipe', 'pipe', 'inherit'],
+});
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const listing = new Set();
 
 createInterface({ input: process.stdin }).on('line', (line) => {
-  if (!line.trim()) return;
-  let message;
-  try {
-    message = JSON.parse(line);
-  } catch {
-    return;
-  }
+  const message = parse(line);
+  if (!message || (message.method !== undefined && typeof message.method !== 'string')) return;
   if (message.method === 'tools/list') listing.add(message.id);
   if (message.method === 'tools/call') {
     try {
@@ -108,8 +121,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 }).on('close', () => server.stdin.end());
 
 createInterface({ input: server.stdout }).on('line', (line) => {
-  if (!line.trim()) return;
-  const message = JSON.parse(line);
+  const message = parse(line);
+  if (!message) return;
   if (listing.delete(message.id) && message.result?.tools) {
     message.result.tools = message.result.tools.filter((tool) => Object.hasOwn(TOOLS, tool.name)).map(narrow);
   }

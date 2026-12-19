@@ -4,7 +4,7 @@ For each check:
 
 1. Follow its steps with the `device` tools. Take a `snapshot` to see what is on the screen and to get the references you press. Use `open` with `relaunch` when a check needs the app to start fresh.
 2. Compare what you see with what the check expects.
-3. Save a `screenshot` that shows the result. Start its name with the id of the check, e.g. `3-empty-cart`.
+3. Save a `screenshot` that shows the result. Start its name with the id of the check, e.g. `3-empty-cart`: a `pass` without a screenshot of its own doesn't count.
 4. Write `results.json` again, whole, with every check you have finished so far. If the run is cut short, what you had finished still counts.
 
 `results.json` is a list like this:

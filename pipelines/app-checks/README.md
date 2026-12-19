@@ -54,13 +54,13 @@ When a check fails or needs a person, the run ends as `failed` on purpose and yo
 - **Say what you expect, not just where to look.** "The days left match the date" finds a wrong number. "The screen looks fine" doesn't.
 - **Five or ten short checks work better than one long one.** Each gets its own verdict and its own screenshot.
 
-For reference, five checks in a real Android app took about a minute and a half and cost $0.25.
+For reference, five checks in a real Android app took about a minute and a quarter and cost $0.25.
 
 ## Safety
 
-- **A script checks the agent's word.** A verdict with no screenshot from that run becomes `not checked`.
-- **One device, one app, one folder.** [`scripts/device-mcp.mjs`](../../scripts/device-mcp.mjs) stands between the agent and agent-device: it fixes the device, the app to open and the folder for screenshots, and hides every other tool (installing apps, changing settings, reading the clipboard...).
+- **A script checks the agent's word.** A `pass` needs a screenshot of that check, and a `fail` needs one from that run. Without it, the check becomes `not checked`.
+- **One device, one app, one folder.** [`scripts/device-mcp.mjs`](../../scripts/device-mcp.mjs) stands between the agent and agent-device: it fixes the device, the app it opens and the folder for screenshots, and hides every other tool (installing apps, changing settings, reading the clipboard...).
 - **The agent has no shell** and can only write in the folder of its run.
-- It is told not to buy, delete or change anything that can't be undone. That is an instruction, not a lock, and a link in your app can still open another one: **use a test account and a test device.**
+- It is told not to buy, delete or change anything that can't be undone. That is an instruction, not a lock, and a tap can still lead out of your app (a link, or going back past its first screen): **use a test account and a test device.**
 - What the app shows on screen is sent to Claude. Don't point it at screens with real people's data.
 - Each run stops at $2 or 30 minutes.

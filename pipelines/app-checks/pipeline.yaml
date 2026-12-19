@@ -67,7 +67,8 @@ steps:
       esac
       case "$list" in /*) ;; *) list="$root/$list" ;; esac
       [ -f "$list" ] || { echo "checklist not found: $list" >&2; exit 1; }
-      checks=$(sed -n 's/^## *//p' "$list" | jq -R . | jq -s 'to_entries | map({id: (.key + 1), title: .value})')
+      titles=$(awk '{ sub(/\r$/, "") } /^(```|~~~)/ { code = !code } !code && sub(/^##[ \t]+/, "") && $0 != ""' "$list")
+      checks=$(printf '%s' "$titles" | jq -R . | jq -s -c 'to_entries | map({id: (.key + 1), title: .value})')
       total=$(printf '%s' "$checks" | jq length)
       [ "$total" -gt 0 ] || { echo "no checks in $list: each one starts with a \"## \" heading" >&2; exit 1; }
       apps=$(agent-device apps --platform "$platform" "$flag" "$device" --json) || { echo "can't use $device: is it connected and unlocked?" >&2; exit 1; }
@@ -78,10 +79,10 @@ steps:
       cp "$list" "$dir/checklist.md"
       printf '%s\n' "$checks" > "$dir/checks.json"
       echo "$total checks for $app on $device" >&2
-      jq -n --arg d "$dir" --argjson t "$total" '{dir: $d, total: $t}'
+      jq -n --arg d "$dir" --arg c "$checks" '{dir: $d, checks: $c}'
     outputs:
       dir: string
-      total: number
+      checks: string
 
   # The agent has no shell. It can write only in this run's folder.
   - id: test
@@ -105,35 +106,39 @@ steps:
     timeout: 30m
     on_error: continue
 
-  # What the agent claims, a script verifies. "pass" and "fail" need a real screenshot from this
-  # run; without one, or if the agent didn't get there, the check is "not checked".
+  # What the agent claims, a script verifies. A "pass" needs a real screenshot of that check, and a
+  # "fail" a real one from this run (the same screen can show two things); without it, or if the
+  # agent didn't get there, the check is "not checked". The list of checks comes from the first
+  # step, not from the copy in the agent's folder.
   # It doesn't refer to the test step on purpose: a step that depends on a failed one is skipped,
   # and this one must run even if the agent was cut short by its time or its budget.
   - id: verify
     type: shell
-    inputs: [prepare.dir]
+    inputs: [prepare.dir, prepare.checks]
     run: |
       set -euo pipefail
       dir="{{prepare.dir}}"
+      checks="{{prepare.checks}}"
       pdir=$(pwd)
       cd "$dir"
       results='[]'
-      if [ -f results.json ] && jq -e 'type == "array" and all(.[]; type == "object")' results.json > /dev/null 2>&1; then results=$(cat results.json); fi
+      if [ -f results.json ] && jq -s -e 'length == 1 and (.[0] | type == "array" and all(.[]; type == "object"))' results.json > /dev/null 2>&1; then results=$(cat results.json); fi
       shots='[]'
       for f in screenshots/*.png; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
         if [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; then shots=$(printf '%s' "$shots" | jq --arg f "$f" '. + [$f]'); fi
       done
-      jq --argjson results "$results" --argjson shots "$shots" '
-        map(. as $check
-          | ([$results[] | select(.id == $check.id)] | last) as $r
+      jq -n --argjson checks "$checks" --argjson results "$results" --argjson shots "$shots" '
+        $checks | map(. as $check
+          | ([$results[] | select((.id | tostring) == ($check.id | tostring))] | last) as $r
           | ([$r.screenshots[]? | strings | "screenshots/" + (split("/") | last | rtrimstr(".png")) + ".png" | select(IN($shots[]))]) as $seen
+          | ([$seen[] | select($r.result == "fail" or startswith("screenshots/\($check.id)-"))] | length) as $proof
           | . + {screenshots: $seen, notes: (($r.notes // "") | tostring | gsub("\\s+"; " "))}
           | if $r == null then . + {result: "not checked", notes: "The agent did not get to this one."}
-            elif ($r.result == "pass" or $r.result == "fail") and ($seen | length) == 0
-              then . + {result: "not checked", notes: ("The agent said \"" + $r.result + "\" without a screenshot. " + .notes)}
+            elif ($r.result == "pass" or $r.result == "fail") and $proof == 0
+              then . + {result: "not checked", notes: ("The agent said \"" + $r.result + "\" without a screenshot of this check. " + .notes)}
             elif $r.result == "pass" or $r.result == "fail" then . + {result: $r.result}
-            else . + {result: "not checked"} end)' checks.json > verified.json
+            else . + {result: "not checked"} end)' > verified.json
       failed=$(jq '[.[] | select(.result == "fail")] | length' verified.json)
       unsure=$(jq '[.[] | select(.result == "not checked")] | length' verified.json)
       total=$(jq length verified.json)
