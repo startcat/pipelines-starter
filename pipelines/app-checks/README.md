@@ -48,6 +48,14 @@ A report at `reports/app-checks/latest.md`, with the folder of each run and its 
 
 When a check fails or needs a person, the run ends as `failed` on purpose and you get a notification. When everything passes, it stays quiet. If it goes more than three days without a good run, you get a notification too (`stale_after: 80h`).
 
+## Writing checks that last
+
+- **The app keeps its data between runs.** A welcome screen that shows up only the first time is there on Monday and gone on Tuesday, and its check becomes `not checked` every day. Write checks that start from how the app was left the day before, or clear the app's data before the run (on Android, `adb -s <serial> shell pm clear <package>`, which also signs you out).
+- **Say what you expect, not just where to look.** "The days left match the date" finds a wrong number. "The screen looks fine" doesn't.
+- **Five or ten short checks work better than one long one.** Each gets its own verdict and its own screenshot.
+
+For reference, five checks in a real Android app took about a minute and a half and cost $0.25.
+
 ## Safety
 
 - **A script checks the agent's word.** A verdict with no screenshot from that run becomes `not checked`.
