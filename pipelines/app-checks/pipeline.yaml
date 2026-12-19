@@ -1,0 +1,171 @@
+name: app-checks
+description: Every weekday morning, an agent goes through your list of checks in a mobile app, on a phone, emulator or simulator connected to this machine, and a script rejects any verdict that has no screenshot behind it.
+version: 1
+
+params:
+  app:
+    description: The app to test, already installed on the device. Its package on Android or bundle id on iOS, e.g. "com.example.app".
+    required: true
+  platform:
+    description: '"android" or "ios".'
+    required: true
+  device:
+    description: The only device the agent may use. Its serial on Android ("adb devices") or its UDID on iOS ("xcrun simctl list devices"), e.g. "emulator-5554".
+    required: true
+  checklist:
+    description: Markdown file with one "## " heading per check, relative to the repo root or absolute. See pipelines/app-checks/example-checklist.md.
+    required: true
+
+requires:
+  agents: [app-tester]
+  bin: [agent-device, node, jq]
+
+triggers:
+  - cron: "0 7 * * 1,2,3,4,5"
+
+notify:
+  on: [failed]
+  stale_after: 80h
+  channel: default
+
+# agent-device's own MCP server, behind scripts/device-mcp.mjs: the guard fixes the device, the
+# app and the folder for screenshots, which the engine can't check in a server it doesn't know.
+# It starts in the agent's folder, so it looks for the script in the folders above. The outermost
+# one wins: the agent can write in its own folder, but not up there.
+mcp_servers:
+  device:
+    command: sh
+    args:
+      - -c
+      - 'd=$PWD; while [ "$d" != / ]; do if [ -f "$d/scripts/device-mcp.mjs" ]; then f="$d/scripts/device-mcp.mjs"; fi; d=$(dirname "$d"); done; exec node "${f:?run this from the pipelines repo}" "$@"'
+      - device-mcp
+      - --platform
+      - "{{params.platform}}"
+      - --device
+      - "{{params.device}}"
+      - --app
+      - "{{params.app}}"
+    kind: declared
+    allow: [open, snapshot, press, longpress, fill, scroll, back, wait, screenshot]
+
+steps:
+  # Checks the list, that the app is on that device, and makes a new folder for this run.
+  - id: prepare
+    type: shell
+    timeout: 3m
+    run: |
+      set -euo pipefail
+      platform="{{params.platform}}"
+      device="{{params.device}}"
+      app="{{params.app}}"
+      list="{{params.checklist}}"
+      root=$(cd ../.. && pwd)
+      case "$platform" in
+        android) flag=--serial ;;
+        ios) flag=--udid ;;
+        *) echo "platform must be android or ios, got: $platform" >&2; exit 1 ;;
+      esac
+      case "$list" in /*) ;; *) list="$root/$list" ;; esac
+      [ -f "$list" ] || { echo "checklist not found: $list" >&2; exit 1; }
+      checks=$(sed -n 's/^## *//p' "$list" | jq -R . | jq -s 'to_entries | map({id: (.key + 1), title: .value})')
+      total=$(printf '%s' "$checks" | jq length)
+      [ "$total" -gt 0 ] || { echo "no checks in $list: each one starts with a \"## \" heading" >&2; exit 1; }
+      apps=$(agent-device apps --platform "$platform" "$flag" "$device" --json) || { echo "can't use $device: is it connected and unlocked?" >&2; exit 1; }
+      printf '%s' "$apps" | jq -e --arg a "$app" '[.. | strings] | any(. == $a or endswith("(" + $a + ")"))' > /dev/null \
+        || { echo "$app is not installed on $device" >&2; exit 1; }
+      dir="$root/reports/app-checks/$(date +%Y-%m-%d_%H%M%S)"
+      mkdir -p "$dir/screenshots"
+      cp "$list" "$dir/checklist.md"
+      printf '%s\n' "$checks" > "$dir/checks.json"
+      echo "$total checks for $app on $device" >&2
+      jq -n --arg d "$dir" --argjson t "$total" '{dir: $d, total: $t}'
+    outputs:
+      dir: string
+      total: number
+
+  # The agent has no shell. It can write only in this run's folder.
+  - id: test
+    agent: app-tester
+    prompt: steps/test.md
+    cwd: "{{prepare.dir}}"
+    mcp_servers: [device]
+    tools:
+      - Read
+      - Write
+      - mcp__device__open
+      - mcp__device__snapshot
+      - mcp__device__press
+      - mcp__device__longpress
+      - mcp__device__fill
+      - mcp__device__scroll
+      - mcp__device__back
+      - mcp__device__wait
+      - mcp__device__screenshot
+    max_cost_usd: 2
+    timeout: 30m
+    on_error: continue
+
+  # What the agent claims, a script verifies. "pass" and "fail" need a real screenshot from this
+  # run; without one, or if the agent didn't get there, the check is "not checked".
+  # It doesn't refer to the test step on purpose: a step that depends on a failed one is skipped,
+  # and this one must run even if the agent was cut short by its time or its budget.
+  - id: verify
+    type: shell
+    inputs: [prepare.dir]
+    run: |
+      set -euo pipefail
+      dir="{{prepare.dir}}"
+      pdir=$(pwd)
+      cd "$dir"
+      results='[]'
+      if [ -f results.json ] && jq -e 'type == "array" and all(.[]; type == "object")' results.json > /dev/null 2>&1; then results=$(cat results.json); fi
+      shots='[]'
+      for f in screenshots/*.png; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        if [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; then shots=$(printf '%s' "$shots" | jq --arg f "$f" '. + [$f]'); fi
+      done
+      jq --argjson results "$results" --argjson shots "$shots" '
+        map(. as $check
+          | ([$results[] | select(.id == $check.id)] | last) as $r
+          | ([$r.screenshots[]? | strings | "screenshots/" + (split("/") | last | rtrimstr(".png")) + ".png" | select(IN($shots[]))]) as $seen
+          | . + {screenshots: $seen, notes: (($r.notes // "") | tostring | gsub("\\s+"; " "))}
+          | if $r == null then . + {result: "not checked", notes: "The agent did not get to this one."}
+            elif ($r.result == "pass" or $r.result == "fail") and ($seen | length) == 0
+              then . + {result: "not checked", notes: ("The agent said \"" + $r.result + "\" without a screenshot. " + .notes)}
+            elif $r.result == "pass" or $r.result == "fail" then . + {result: $r.result}
+            else . + {result: "not checked"} end)' checks.json > verified.json
+      failed=$(jq '[.[] | select(.result == "fail")] | length' verified.json)
+      unsure=$(jq '[.[] | select(.result == "not checked")] | length' verified.json)
+      total=$(jq length verified.json)
+      if [ "$failed" -gt 0 ]; then title="$failed of $total checks failed"
+      elif [ "$unsure" -gt 0 ]; then title="$unsure of $total checks need a person"
+      else title="All $total checks passed"; fi
+      run=$(basename "$dir")
+      app="{{params.app}}"
+      device="{{params.device}}"
+      {
+        printf '# %s in %s\n\n%s on %s\n\n' "$title" "$app" "$(date '+%Y-%m-%d %H:%M')" "$device"
+        jq -r --arg run "$run" '.[] | "## \(.id). \(.title): \(.result)\n\n\(.notes)\n\n" + ([.screenshots[] | "![](\($run)/\(.))"] | join("\n")) + "\n"' verified.json
+      } | sh "$pdir/../../scripts/write-report.sh" app-checks | jq --argjson f "$failed" --argjson u "$unsure" '. + {failed: $f, unsure: $u}'
+    outputs:
+      report: string
+      headline: string
+      failed: number
+      unsure: number
+
+  # The red run is the alert: you hear about it when a check failed or needs a person.
+  - id: verdict
+    type: shell
+    run: |
+      set -euo pipefail
+      failed="{{verify.failed}}"
+      unsure="{{verify.unsure}}"
+      if [ "$failed" -gt 0 ] || [ "$unsure" -gt 0 ]; then
+        echo "{{verify.headline}}. Details: {{verify.report}}" >&2
+        exit 1
+      fi
+      echo "all checks passed" >&2
+
+always:
+  - id: release-device
+    run: agent-device close --session app-checks > /dev/null 2>&1 || true
