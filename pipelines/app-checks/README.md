@@ -51,6 +51,7 @@ When a check fails or needs a person, the run ends as `failed` on purpose and yo
 ## Writing checks that last
 
 - **The app keeps its data between runs.** A welcome screen that shows up only the first time is there on Monday and gone on Tuesday, and its check becomes `not checked` every day. Write checks that start from how the app was left the day before, or clear the app's data before the run (on Android, `adb -s <serial> shell pm clear <package>`, which also signs you out).
+- **One check per one-time screen.** Before it reports a `fail`, the agent starts the app again to repeat the check, and a welcome screen may not come back. Put everything you want to know about it in the same check.
 - **Say what you expect, not just where to look.** "The days left match the date" finds a wrong number. "The screen looks fine" doesn't.
 - **Five or ten short checks work better than one long one.** Each gets its own verdict and its own screenshot.
 
