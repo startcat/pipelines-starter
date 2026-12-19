@@ -13,7 +13,7 @@ Eight ready-to-use pipelines for [agentic-pipelines](https://github.com/startcat
 | [news-digest](pipelines/news-digest/) | Reads your RSS feeds and YouTube channels and writes a digest with content ideas. | ✓ | daily |
 | [app-checks](pipelines/app-checks/) | Goes through your list of checks in a mobile app, on a phone, emulator or simulator, with a screenshot for each verdict. | ✓ | weekdays |
 
-Every pipeline is **read-only by default**: nothing pushes, merges, closes or deletes.
+Every pipeline is **read-only by default**: nothing pushes, merges, closes or deletes. The exception is app-checks, which uses your app the way a person would: give it a test account.
 
 **What it costs.** The four shell-only pipelines don't use AI and cost nothing. The four with an agent call the Anthropic API with your key and cap their spend per run (`max_cost_usd`). At API prices, with Sonnet, our test runs cost about $0.25 per weekly briefing, $0.15 per news digest and $0.20–0.35 per docs review. To make them cheaper, switch an agent to `model: haiku` in `agents/` (half the price per token).
 
@@ -92,7 +92,7 @@ Each pipeline declares when it notifies (`notify.on`) and through which channel 
 - **`macos`**: always a macOS notification with the first line of the report.
 - **`ntfy`**: a push notification on your phone with the full report, through [ntfy.sh](https://ntfy.sh). Install the ntfy app, subscribe to a long, hard-to-guess topic name, put it in `.env` as `NTFY_TOPIC=...`, and change `channel: default` to `channel: ntfy` in the pipelines you want on your phone (also from a Mac).
 
-Alert-style pipelines (site-checks, stale-prs, issues-already-fixed, dev-machine-doctor) only notify when there is something to look at. Digest-style ones (weekly-briefing, docs-drift, news-digest) notify every time they produce a report. All of them warn you if they stop running (`stale_after`).
+Alert-style pipelines (site-checks, stale-prs, issues-already-fixed, dev-machine-doctor, app-checks) only notify when there is something to look at. Digest-style ones (weekly-briefing, docs-drift, news-digest) notify every time they produce a report. All of them warn you if they stop running (`stale_after`).
 
 ## Day to day
 
